@@ -7,9 +7,10 @@ import net.neoforged.bus.api.ICancellableEvent;
 import net.neoforged.fml.LogicalSide;
 
 /**
- * 生物的枪击发的事件。与 {@link GunShootEvent}不同的是，扣动一次扳机可能多次触发这个事件（如枪械处于 Burst 模式），但 {@link GunShootEvent} 只会触发一次
+ * 枪械单次击发的事件。{@link GunShootEvent} 每次扣动扳机触发一次，连发则可能多次触发本事件。
+ * 服务端在弹药校验和扣弹前触发，可以取消。成功击发通知请监听 {@link GunFirePostEvent}。
  */
-public class GunFireEvent extends Event implements KubeJSGunEventPoster<GunFireEvent>, ICancellableEvent {
+public class GunFireEvent extends Event implements net.neoforged.bus.api.ICancellableEvent {
     private final LivingEntity shooter;
     private final ItemStack gunItemStack;
     private final LogicalSide logicalSide;
@@ -18,7 +19,7 @@ public class GunFireEvent extends Event implements KubeJSGunEventPoster<GunFireE
         this.shooter = shooter;
         this.gunItemStack = gunItemStack;
         this.logicalSide = side;
-        postEventToKubeJS(this);
+
     }
 
     public LivingEntity getShooter() {

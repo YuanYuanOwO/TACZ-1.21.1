@@ -15,4 +15,5 @@ public class PreLoadConfig {
         builder.pop();
         spec = builder.build();
     }
+    public static void save() { spec.save(); }
 }

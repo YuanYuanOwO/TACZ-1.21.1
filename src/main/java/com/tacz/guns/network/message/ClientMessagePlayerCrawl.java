@@ -1,7 +1,9 @@
 package com.tacz.guns.network.message;
 
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import com.tacz.guns.GunMod;
 import com.tacz.guns.api.entity.IGunOperator;
+
 import com.tacz.guns.config.sync.SyncConfig;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
@@ -32,13 +34,24 @@ public class ClientMessagePlayerCrawl implements CustomPacketPayload {
         this.isCrawl = isCrawl;
     }
 
-    public static void handle(ClientMessagePlayerCrawl message, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            ServerPlayer entity = (ServerPlayer) context.player();
-            if (!SyncConfig.ENABLE_CRAWL.get()) {
-                return;
-            }
-            IGunOperator.fromLivingEntity(entity).crawl(message.isCrawl);
-        });
+    public static void encode(ClientMessagePlayerCrawl message, RegistryFriendlyByteBuf buf) {
+        buf.writeBoolean(message.isCrawl);
+    }
+
+    public static ClientMessagePlayerCrawl decode(RegistryFriendlyByteBuf buf) {
+        return new ClientMessagePlayerCrawl(buf.readBoolean());
+    }
+
+    public static void handle(ClientMessagePlayerCrawl message, net.neoforged.neoforge.network.handling.IPayloadContext context) {
+        if (context.flow().isServerbound()) {
+            context.enqueueWork(() -> {
+                ServerPlayer entity = (net.minecraft.server.level.ServerPlayer) context.player();
+                if (entity == null) {
+                    return;
+                }
+                // 进入条件由服务端趴下逻辑统一验证；禁用功能后仍允许退出。
+                IGunOperator.fromLivingEntity(entity).crawl(message.isCrawl);
+            });
+        }
     }
 }

@@ -1,8 +1,11 @@
 package com.tacz.guns.network.message;
 
+import net.minecraft.network.RegistryFriendlyByteBuf;
 import com.tacz.guns.GunMod;
 import com.tacz.guns.api.entity.IGunOperator;
 import com.tacz.guns.entity.shooter.ShooterDataHolder;
+import com.tacz.guns.util.time.GunTime;
+
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
@@ -29,13 +32,25 @@ public class ClientMessageSyncBaseTimestamp implements CustomPacketPayload {
 
     private static final Marker MARKER = MarkerManager.getMarker("SYNC_BASE_TIMESTAMP");
 
-    public static void handle(ClientMessageSyncBaseTimestamp message, IPayloadContext context) {
-        long timestamp = System.currentTimeMillis();
-        context.enqueueWork(() -> {
-            ServerPlayer entity = (ServerPlayer) context.player();
-            ShooterDataHolder dataHolder = IGunOperator.fromLivingEntity(entity).getDataHolder();
-            dataHolder.baseTimestamp = timestamp;
-            GunMod.LOGGER.debug(MARKER, "Update server base timestamp: {}", dataHolder.baseTimestamp);
-        });
+
+    public static void encode(ClientMessageSyncBaseTimestamp message, RegistryFriendlyByteBuf buf) { }
+
+    public static ClientMessageSyncBaseTimestamp decode(RegistryFriendlyByteBuf buf) {
+        return new ClientMessageSyncBaseTimestamp();
+    }
+
+    public static void handle(ClientMessageSyncBaseTimestamp message, net.neoforged.neoforge.network.handling.IPayloadContext context) {
+        if (context.flow().isServerbound()) {
+            long timestamp = GunTime.nowMillis();
+            context.enqueueWork(() -> {
+                ServerPlayer entity = (net.minecraft.server.level.ServerPlayer) context.player();
+                if (entity == null) {
+                    return;
+                }
+                ShooterDataHolder dataHolder = IGunOperator.fromLivingEntity(entity).getDataHolder();
+                dataHolder.baseTimestamp = timestamp;
+                GunMod.LOGGER.debug(MARKER, "Update server base timestamp: {}", dataHolder.baseTimestamp);
+            });
+        }
     }
 }

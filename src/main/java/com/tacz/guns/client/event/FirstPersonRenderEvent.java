@@ -13,6 +13,7 @@ import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.client.event.RenderHandEvent;
 import net.neoforged.neoforge.client.extensions.common.IClientItemExtensions;
 
+//@EventBusSubscriber(value = Dist.CLIENT, modid = GunMod.MOD_ID)
 public class FirstPersonRenderEvent {
     private static AnimationStateMachine<?> lastStateMachine = null;
 
@@ -56,17 +57,11 @@ public class FirstPersonRenderEvent {
                 renderer.tryInit(stack, player, event.getPartialTick());
             }
 
-            // 防止内存泄漏
+			// 防止内存泄漏
 			IrisCompat.endBatch(Minecraft.getInstance().renderBuffers().bufferSource());
 
-            renderer.renderFirstPerson(
-                    player, stack, transformType,
-                    event.getPoseStack(),
-                    event.getMultiBufferSource(),
-                    event.getPackedLight(),
-                    event.getPartialTick()
-            );
-
+            renderer.renderFirstPerson(player, stack, transformType, event.getPoseStack(), event.getMultiBufferSource(),
+                    event.getPackedLight(), event.getPartialTick());
             event.setCanceled(true);
         }
     }

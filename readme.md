@@ -2,6 +2,8 @@
 This project is now archived and will only receive critical fixes  
 Downloads are still available in case you need older versions for any reason
 
+> **Sync note:** This fork has been synced with upstream [MCModderAnchor/TACZ 1.21.1](https://github.com/MCModderAnchor/TACZ/tree/1.21.1) through `3d994ee` (`1.2.0-hotfix2`). Upstream now officially supports NeoForge 1.21.1; this port keeps its own publishing setup and a few port-specific fixes on top of upstream.
+
 ---
 
 ## Unofficial TaCZ 1.21.1 NeoForge Port

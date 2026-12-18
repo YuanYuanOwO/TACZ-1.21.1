@@ -2,10 +2,13 @@ package com.tacz.guns.network.message;
 
 import com.tacz.guns.GunMod;
 import com.tacz.guns.api.item.IAttachment;
+import com.tacz.guns.advancement.GunRefitTrigger;
 import com.tacz.guns.api.item.IGun;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.network.NetworkHandler;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
+import com.tacz.guns.util.VirtualOemAttachment;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -44,38 +47,45 @@ public class ClientMessageRefitGun implements CustomPacketPayload {
     }
 
     public static void handle(ClientMessageRefitGun message, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            ServerPlayer player = (ServerPlayer) context.player();
-            Inventory inventory = player.getInventory();
-            ItemStack attachmentItem = inventory.getItem(message.attachmentSlotIndex);
-            ItemStack gunItem = inventory.getItem(message.gunSlotIndex);
-            IGun iGun = IGun.getIGunOrNull(gunItem);
-            if (iGun != null) {
-                // 服务端校验配件锁
-                if (iGun.hasAttachmentLock(gunItem)) {
+        if (context.flow().isServerbound()) {
+            context.enqueueWork(() -> {
+                ServerPlayer player = (ServerPlayer) context.player();
+                if (player == null) {
                     return;
                 }
-                if (iGun.allowAttachment(gunItem, attachmentItem)) {
-                    // 使用配件物品自身的真实类型，而非客户端传入的 attachmentType
-                    IAttachment iAttachment = IAttachment.getIAttachmentOrNull(attachmentItem);
-                    if (iAttachment == null) {
+                Inventory inventory = player.getInventory();
+                ItemStack attachmentItem = inventory.getItem(message.attachmentSlotIndex);
+                ItemStack gunItem = inventory.getItem(message.gunSlotIndex);
+                IGun iGun = IGun.getIGunOrNull(gunItem);
+                if (iGun != null) {
+                    // 服务端校验配件锁
+                    if (iGun.hasAttachmentLock(gunItem)) {
                         return;
                     }
-                    AttachmentType realType = iAttachment.getType(attachmentItem);
-                    ItemStack oldAttachmentItem = iGun.getAttachment(player.registryAccess(), gunItem, realType);
-                    iGun.installAttachment(player.registryAccess(), gunItem, attachmentItem);
-                    // 刷新配件数据
-                    AttachmentPropertyManager.postChangeEvent(player, gunItem);
-                    inventory.setItem(message.attachmentSlotIndex, oldAttachmentItem);
-                    // 如果卸载的是扩容弹匣，吐出所有子弹
-                    if (realType == AttachmentType.EXTENDED_MAG) {
-                        iGun.dropAllAmmo(player, gunItem);
+                    if (iGun.allowAttachment(gunItem, attachmentItem)) {
+                        // 使用配件物品自身的真实类型，而非客户端传入的 attachmentType
+                        IAttachment iAttachment = IAttachment.getIAttachmentOrNull(attachmentItem);
+                        if (iAttachment == null) {
+                            return;
+                        }
+                        AttachmentType realType = iAttachment.getType(attachmentItem);
+                        ItemStack oldAttachmentItem = iGun.getAttachment(player.registryAccess(), gunItem, realType);
+                        ItemStack beforeRefit = gunItem.copy();
+                        iGun.installAttachment(player.registryAccess(), gunItem, attachmentItem);
+                        GunRefitTrigger.INSTANCE.trigger(player, beforeRefit, gunItem);
+                        // 刷新配件数据
+                        AttachmentPropertyManager.postChangeEvent(player, gunItem);
+                        inventory.setItem(message.attachmentSlotIndex, VirtualOemAttachment.isMarked(oldAttachmentItem) ? ItemStack.EMPTY : oldAttachmentItem);
+                        // 如果卸载的是扩容弹匣，吐出所有子弹
+                        if (realType == AttachmentType.EXTENDED_MAG) {
+                            iGun.dropAllAmmo(player, gunItem);
+                        }
+                        player.inventoryMenu.broadcastChanges();
+                        NetworkHandler.sendToClientPlayer(ServerMessageRefreshRefitScreen.INSTANCE, player);
                     }
-                    player.inventoryMenu.broadcastChanges();
-                    NetworkHandler.sendToClientPlayer(ServerMessageRefreshRefitScreen.INSTANCE, player);
                 }
-            }
-        });
+            });
+        }
     }
 
 }

@@ -2,9 +2,12 @@ package com.tacz.guns.network.message;
 
 import com.tacz.guns.GunMod;
 import com.tacz.guns.api.item.IGun;
+import com.tacz.guns.advancement.GunRefitTrigger;
 import com.tacz.guns.api.item.attachment.AttachmentType;
 import com.tacz.guns.network.NetworkHandler;
 import com.tacz.guns.resource.modifier.AttachmentPropertyManager;
+import com.tacz.guns.util.VirtualOemAttachment;
+import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
@@ -40,29 +43,36 @@ public class ClientMessageUnloadAttachment implements CustomPacketPayload {
     }
 
     public static void handle(ClientMessageUnloadAttachment message, IPayloadContext context) {
-        context.enqueueWork(() -> {
-            ServerPlayer player = (ServerPlayer) context.player();
-            Inventory inventory = player.getInventory();
-            ItemStack gunItem = inventory.getItem(message.gunSlotIndex);
-            IGun iGun = IGun.getIGunOrNull(gunItem);
-            if (iGun != null) {
-                // 服务端校验配件锁
-                if (iGun.hasAttachmentLock(gunItem)) {
+        if (context.flow().isServerbound()) {
+            context.enqueueWork(() -> {
+                ServerPlayer player = (ServerPlayer) context.player();
+                if (player == null) {
                     return;
                 }
-                ItemStack attachmentItem = iGun.getAttachment(player.registryAccess(), gunItem, message.attachmentType);
-                if (!attachmentItem.isEmpty() && inventory.add(attachmentItem)) {
-                    iGun.unloadAttachment(player.registryAccess(), gunItem, message.attachmentType);
-                    // 刷新配件数据
-                    AttachmentPropertyManager.postChangeEvent(player, gunItem);
-                    // 如果卸载的是扩容弹匣，吐出所有子弹
-                    if (message.attachmentType == AttachmentType.EXTENDED_MAG) {
-                        iGun.dropAllAmmo(player, gunItem);
+                Inventory inventory = player.getInventory();
+                ItemStack gunItem = inventory.getItem(message.gunSlotIndex);
+                IGun iGun = IGun.getIGunOrNull(gunItem);
+                if (iGun != null) {
+                    // 服务端校验配件锁
+                    if (iGun.hasAttachmentLock(gunItem)) {
+                        return;
                     }
-                    player.inventoryMenu.broadcastChanges();
-                    NetworkHandler.sendToClientPlayer(ServerMessageRefreshRefitScreen.INSTANCE, player);
+                    ItemStack attachmentItem = iGun.getAttachment(player.registryAccess(), gunItem, message.attachmentType);
+                    if (!attachmentItem.isEmpty() && (VirtualOemAttachment.isMarked(attachmentItem) || inventory.add(attachmentItem))) {
+                        ItemStack beforeRefit = gunItem.copy();
+                        iGun.unloadAttachment(player.registryAccess(), gunItem, message.attachmentType);
+                        GunRefitTrigger.INSTANCE.trigger(player, beforeRefit, gunItem);
+                        // 刷新配件数据
+                        AttachmentPropertyManager.postChangeEvent(player, gunItem);
+                        // 如果卸载的是扩容弹匣，吐出所有子弹
+                        if (message.attachmentType == AttachmentType.EXTENDED_MAG) {
+                            iGun.dropAllAmmo(player, gunItem);
+                        }
+                        player.inventoryMenu.broadcastChanges();
+                        NetworkHandler.sendToClientPlayer(ServerMessageRefreshRefitScreen.INSTANCE, player);
+                    }
                 }
-            }
-        });
+            });
+        }
     }
 }

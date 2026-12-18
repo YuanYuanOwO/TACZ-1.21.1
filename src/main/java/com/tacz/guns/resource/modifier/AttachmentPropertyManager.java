@@ -16,6 +16,7 @@ import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.neoforge.common.NeoForge;
+import net.neoforged.neoforge.common.NeoForge;
 
 import java.util.Collections;
 import java.util.List;
@@ -36,6 +37,7 @@ public class AttachmentPropertyManager {
         MODIFIERS.put(InaccuracyModifier.ID, new InaccuracyModifier());
         MODIFIERS.put(KnockbackModifier.ID, new KnockbackModifier());
         MODIFIERS.put(PierceModifier.ID, new PierceModifier());
+        MODIFIERS.put(RecoilPushModifier.ID, new RecoilPushModifier());
         MODIFIERS.put(RecoilModifier.ID, new RecoilModifier());
         MODIFIERS.put(RpmModifier.ID, new RpmModifier());
         MODIFIERS.put(SilenceModifier.ID, new SilenceModifier());
@@ -57,7 +59,7 @@ public class AttachmentPropertyManager {
             // 发布事件
             AttachmentPropertyEvent event = new AttachmentPropertyEvent(shooter, gunItem, cacheProperty);
             ChangeGunPropertyEvent.internalOnAttachmentPropertyEvent(event);
-            event.postEventToKubeJS(event);
+
             NeoForge.EVENT_BUS.post(event);
             // 让脚本更新缓存
             IGunOperator operator = IGunOperator.fromLivingEntity(shooter);

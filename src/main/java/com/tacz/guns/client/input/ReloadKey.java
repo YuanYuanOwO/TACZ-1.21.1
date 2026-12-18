@@ -11,11 +11,14 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.neoforged.api.distmarker.Dist;
-import net.neoforged.bus.api.SubscribeEvent;
-import net.neoforged.fml.common.EventBusSubscriber;
-import net.neoforged.neoforge.client.event.InputEvent;
+import net.neoforged.api.distmarker.OnlyIn;
 import net.neoforged.neoforge.client.settings.KeyConflictContext;
 import net.neoforged.neoforge.client.settings.KeyModifier;
+import net.neoforged.bus.api.SubscribeEvent;
+import net.neoforged.fml.LogicalSide;
+import net.neoforged.fml.common.Mod;
+import net.neoforged.fml.common.EventBusSubscriber;
+import net.neoforged.neoforge.client.event.InputEvent;
 import net.neoforged.neoforge.event.tick.PlayerTickEvent;
 import org.lwjgl.glfw.GLFW;
 
@@ -30,30 +33,17 @@ public class ReloadKey {
             GLFW.GLFW_KEY_R,
             "key.category.tacz");
 
-    @SubscribeEvent
-    public static void onReloadPress(InputEvent.Key event) {
-        if (isInGame() && event.getAction() == GLFW.GLFW_PRESS && RELOAD_KEY.matches(event.getKey(), event.getScanCode())) {
-            LocalPlayer player = Minecraft.getInstance().player;
-            if (player == null || player.isSpectator()) {
-                return;
-            }
-            if (player.getMainHandItem().getItem() instanceof IGun iGun) {
-                // 如果使用背包直读，且没有换弹冷却机制，则在输入时就屏蔽换弹
-                if (iGun.useInventoryAmmo(player.getMainHandItem())) {
-                    return;
-                }
-                IClientPlayerGunOperator.fromLocalPlayer(player).reload();
-            }
-        }
-    }
-
-    public static boolean onReloadControllerPress(boolean isPress) {
-        if (isInGame() && isPress) {
+    public static boolean onReloadPress() {
+        if (isInGame()) {
             LocalPlayer player = Minecraft.getInstance().player;
             if (player == null || player.isSpectator()) {
                 return false;
             }
-            if (IGun.mainHandHoldGun(player)) {
+            if (player.getMainHandItem().getItem() instanceof IGun iGun) {
+                // 如果使用背包直读，且没有换弹冷却机制，则在输入时就屏蔽换弹
+                if (iGun.useInventoryAmmo(player.getMainHandItem())) {
+                    return false;
+                }
                 IClientPlayerGunOperator.fromLocalPlayer(player).reload();
                 return true;
             }
@@ -61,6 +51,11 @@ public class ReloadKey {
         return false;
     }
 
+    public static boolean onReloadControllerPress(boolean isPress) {
+        return isPress && onReloadPress();
+    }
+
+    @OnlyIn(Dist.CLIENT)
     @SubscribeEvent
     public static void autoReload(PlayerTickEvent.Pre event) {
         if (!(event.getEntity() instanceof LocalPlayer)) {
@@ -73,6 +68,9 @@ public class ReloadKey {
 
         LocalPlayer player = Minecraft.getInstance().player;
         if (player == null || player.isSpectator() || player.tickCount % 5 != 0) {
+            return;
+        }
+        if (IClientPlayerGunOperator.fromLocalPlayer(player).getDataHolder().autoReloadSuppressed) {
             return;
         }
         ItemStack currentGunItem = player.getMainHandItem();

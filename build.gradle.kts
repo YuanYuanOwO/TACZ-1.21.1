@@ -1,4 +1,10 @@
 import me.modmuss50.mpp.platforms.modrinth.ModrinthEnvironment
+import java.text.SimpleDateFormat
+import java.util.*
+
+// 设置日期格式，用于填充快照版版本号
+val dateFormat = SimpleDateFormat("MMdd-HHmmss")
+dateFormat.timeZone = TimeZone.getTimeZone("UTC")
 
 plugins {
     alias(libs.plugins.dotenv)
@@ -8,6 +14,7 @@ plugins {
 
 val id = project.property("mod_id") as String
 group = project.property("maven_group") as String
+//version = dateFormat.format(Date())
 version = project.property("mod_version") as String
 
 base {
@@ -48,6 +55,7 @@ neoForge {
         create("server") {
             server()
             gameDirectory = file("run/server")
+            jvmArguments.addAll("-Xmx4G", "-Xms4G")
         }
 
         create("data") {
@@ -60,20 +68,48 @@ neoForge {
             sourceSet(sourceSets["main"])
         }
     }
+
+    unitTest {
+        enable()
+        testedMod.set(mods[id])
+    }
 }
 
 repositories {
     mavenLocal()
     mavenCentral()
+    maven("https://maven.ryanhcode.dev/releases") {
+        content {
+            includeGroup("dev.ryanhcode.sable-companion")
+            includeGroup("dev.simulated_team.simulated")
+        }
+    }
     maven("https://jitpack.io") {
         content {
             includeGroup("com.github.rtyley")
             includeGroup("com.github.FiguraMC.luaj")
+            includeGroup("com.github.mcmodderanchor")
         }
     }
     maven("https://maven.shedaniel.me")
     maven("https://maven.kosmx.dev")
     maven("https://maven.blamejared.com")
+    exclusiveContent {
+        forRepository {
+            maven {
+                name = "CaffeineMC"
+                url = uri("https://maven.caffeinemc.net/releases")
+            }
+        }
+        filter {
+            includeGroup("net.caffeinemc")
+        }
+    }
+    maven("https://repo.sleeping.town") {
+        content {
+            includeGroup("dev.emi")
+        }
+    }
     maven {
         url = uri("https://maven.architectury.dev")
         content {
@@ -115,6 +151,11 @@ repositories {
 }
 
 dependencies {
+    implementation("org.commonmark:commonmark:0.21.0")
+    add("additionalRuntimeClasspath", "org.commonmark:commonmark:0.21.0")
+
+    testImplementation("org.junit.jupiter:junit-jupiter:5.10.2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.10.2")
     implementation(libs.com.github.mcmodderanchor.simplebedrockmodel)
     jarJar(libs.com.github.mcmodderanchor.simplebedrockmodel)
     compileOnly(libs.com.maydaymemory.mae)
@@ -128,20 +169,36 @@ dependencies {
     implementation(libs.org.apache.bcel)
     jarJar(libs.org.apache.bcel)
 
-    compileOnly(libs.me.shedaniel.cloth.config.neoforge)
-    compileOnly(libs.dev.kosmx.player.animation.lib.forge)
-    implementation(libs.maven.modrinth.sodium)
-    implementation(libs.maven.modrinth.iris)
-    implementation(libs.curse.maven.acceleratedrendering)
+    implementation(libs.me.shedaniel.cloth.config.neoforge)
+    implementation(libs.dev.kosmx.player.animation.lib.forge)
+
+    compileOnly(libs.net.caffeinemc.sodium.neoforge)
+
+    compileOnly(libs.maven.modrinth.iris)
+
+    compileOnly(libs.curse.maven.acceleratedrendering)
+
     compileOnly(libs.maven.modrinth.carry.on)
     compileOnly(libs.maven.modrinth.shoulder.surfing.reloaded)
     compileOnly(libs.mezz.jei.common.api)
     compileOnly(libs.mezz.jei.neoforge.api)
     runtimeOnly(libs.mezz.jei.neoforge)
+    compileOnly("dev.emi:emi-neoforge:${libs.versions.emi.get()}:api")
+    compileOnly(libs.emi.neoforge)
     compileOnly(libs.curse.maven.framework)
     compileOnly(libs.curse.maven.controllable)
-    implementation(libs.dev.latvian.mods.kubejs.neoforge)
-    compileOnly(libs.dev.latvian.mods.rhino)
+
+    // sable
+    implementation("curse.maven:sable-1312371:9043865")
+    compileOnly("dev.ryanhcode.sable-companion:sable-companion-common-1.21.1:1.6.0")
+    // Create Aeronautics
+    compileOnly("dev.simulated_team.simulated:simulated-neoforge-1.21.1:1.3.2") {
+        isTransitive = false
+    }
+    runtimeOnly("curse.maven:create-328085:7963363") // Create 6.0.10
+    runtimeOnly("curse.maven:create-aeronautics-676721:8763471") // Aeronautics 1.3.2
+
+//    implementation("curse.maven:accelerated-rendering-1314021:8448200")
 }
 
 java {
@@ -152,6 +209,10 @@ java {
 tasks.withType<JavaCompile> {
     options.encoding = "UTF-8"
     options.release.set(21)
+}
+
+tasks.test {
+    useJUnitPlatform()
 }
 
 tasks.processResources {

@@ -8,7 +8,10 @@ import com.tacz.guns.config.PreLoadConfig;
 import com.tacz.guns.util.GetJarResources;
 import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.Component;
-import net.minecraft.server.packs.*;
+import net.minecraft.server.packs.PackLocationInfo;
+import net.minecraft.server.packs.PackResources;
+import net.minecraft.server.packs.PackSelectionConfig;
+import net.minecraft.server.packs.PackType;
 import net.minecraft.server.packs.metadata.pack.PackMetadataSection;
 import net.minecraft.server.packs.repository.Pack;
 import net.minecraft.server.packs.repository.PackSource;
@@ -34,7 +37,10 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
 import java.util.function.Consumer;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
@@ -44,7 +50,11 @@ public enum GunPackLoader implements RepositorySource {
     private static final Marker MARKER = MarkerManager.getMarker("GunPackFinder");
     public PackType packType;
     private boolean firstLoad = true;
+    private volatile List<String> packsNeedingConversion = List.of();
 
+    public List<String> getPacksNeedingConversion() {
+        return packsNeedingConversion;
+    }
 
     @Override
     public void loadPacks(Consumer<Pack> pOnLoad) {
@@ -55,6 +65,7 @@ public enum GunPackLoader implements RepositorySource {
     }
 
     public Pack discoverExtensions() {
+        packsNeedingConversion = List.of();
         Path resourcePacksPath = FMLPaths.GAMEDIR.get().resolve("tacz");
         File folder = resourcePacksPath.toFile();
         if (!folder.isDirectory()) {
@@ -66,7 +77,9 @@ public enum GunPackLoader implements RepositorySource {
             }
         }
 
-        // 仅在第一次加载时复制默认资源包
+        // NeoForge loads STARTUP configuration before pack discovery.
+
+        // 仅在启动后的第一次加载时检查默认资源包是否需要导出；后续重载不重新导出
         if (firstLoad) {
             if (!PreLoadConfig.override.get()) {
                 for (ResourceManager.ExtraEntry entry : ResourceManager.EXTRA_ENTRIES) {
@@ -78,23 +91,57 @@ public enum GunPackLoader implements RepositorySource {
 
         GunMod.LOGGER.info(MARKER, "Start scanning for gun packs in {}", resourcePacksPath);
         List<GunPack> gunPacks = scanExtensions(resourcePacksPath);
+        packsNeedingConversion = gunPacks.stream()
+                .filter(GunPack::needsConversion)
+                .map(pack -> pack.path().getFileName().toString())
+                .sorted()
+                .toList();
         GunMod.LOGGER.info(MARKER, "Found {} possible gunpack(s) and added them to resource set.", gunPacks.size());
-        List<PackResources> extensionPacks = new ArrayList<>();
-
-        for(GunPack gunPack : gunPacks) {
-            /* FIXME: I'm not sure why the previous code don't work anymore and how it's supposed to work, so I'll just do this*/
-            PackResources packResources;
-            if (Files.isDirectory(gunPack.path)) {
-                packResources = new PathPackResources.PathResourcesSupplier(gunPack.path).openPrimary(new PackLocationInfo(gunPack.name, Component.literal(gunPack.name), PackSource.BUILT_IN, Optional.empty()));
-            } else {
-                packResources = new FilePackResources.FileResourcesSupplier(gunPack.path).openPrimary(new PackLocationInfo(gunPack.name, Component.literal(gunPack.name), PackSource.BUILT_IN, Optional.empty()));
-            }
-            extensionPacks.add(packResources);
-        }
-
         PackLocationInfo info = new PackLocationInfo("tacz_resources", Component.literal("TACZ Resources"), PackSource.BUILT_IN, Optional.empty());
         PackMetadataSection meta = new PackMetadataSection(Component.translatable("tacz.resources.modresources"), SharedConstants.getCurrentVersion().getPackVersion(packType), Optional.empty());
-        DelegatingPackResources pack = new DelegatingPackResources(info, meta, extensionPacks) {
+        PackSelectionConfig config = new PackSelectionConfig(true, Pack.Position.BOTTOM, false);
+        return Pack.readMetaAndCreate(info, createResourcesSupplier(meta, gunPacks), packType, config);
+    }
+
+    static Pack.ResourcesSupplier createResourcesSupplier(PackMetadataSection meta, List<GunPack> gunPacks) {
+        List<GunPack> packs = List.copyOf(gunPacks);
+        return new Pack.ResourcesSupplier() {
+            @Override
+            public PackResources openPrimary(PackLocationInfo info) {
+                // Pack.readPackMetadata closes this instance before the pack is used.
+                return createResources(info, meta, List.of());
+            }
+
+            @Override
+            public PackResources openFull(PackLocationInfo info, Pack.Metadata metadata) {
+                List<PackResources> resources = new ArrayList<>();
+                try {
+                    for (GunPack gunPack : packs) {
+                        try {
+                            PackLocationInfo location = new PackLocationInfo(gunPack.name, Component.literal(gunPack.name), PackSource.BUILT_IN, Optional.empty());
+                            resources.add(GunPackOverlayResolver.open(gunPack.path, location, gunPack.overlays));
+                        } catch (IOException e) {
+                            GunMod.LOGGER.error(MARKER, "Failed to open gun pack {}: {}", gunPack.path, e.getMessage());
+                        }
+                    }
+                    return createResources(info, meta, resources);
+                } catch (RuntimeException | Error e) {
+                    for (PackResources resource : resources) {
+                        try {
+                            resource.close();
+                        } catch (RuntimeException closeException) {
+                            e.addSuppressed(closeException);
+                        }
+                    }
+                    throw e;
+                }
+            }
+        };
+    }
+
+    private static PackResources createResources(PackLocationInfo info, PackMetadataSection meta, List<PackResources> resources) {
+        return new DelegatingPackResources(info, meta, resources) {
+            @Override
             public IoSupplier<InputStream> getRootResource(String... paths) {
                 if (paths.length == 1 && paths[0].equals("pack.png")) {
                     Path logoPath = getModIcon("tacz");
@@ -105,8 +152,6 @@ public enum GunPackLoader implements RepositorySource {
                 return null;
             }
         };
-        PackSelectionConfig config = new PackSelectionConfig(true, Pack.Position.BOTTOM, false);
-        return Pack.readMetaAndCreate(info, pack, packType, config);
     }
 
     public static @Nullable Path getModIcon(String modId) {
@@ -147,7 +192,7 @@ public enum GunPackLoader implements RepositorySource {
 //        return config;
 //    }
 
-    private static GunPack fromDirPath(Path path) throws IOException {
+    static GunPack fromDirPath(Path path) throws IOException {
         Path packInfoFilePath = path.resolve("gunpack.meta.json");
         try (InputStream stream = Files.newInputStream(packInfoFilePath)) {
             PackMeta info = CommonAssetsManager.GSON.fromJson(new InputStreamReader(stream, StandardCharsets.UTF_8), PackMeta.class);
@@ -162,15 +207,15 @@ public enum GunPackLoader implements RepositorySource {
                 return null;
             }
 
-            return new GunPack(path, info.getName());
-        } catch (IOException | JsonSyntaxException | JsonIOException | InvalidVersionSpecificationException exception) {
+            return createGunPack(path, info);
+        } catch (IOException | JsonSyntaxException | JsonIOException | InvalidVersionSpecificationException | IllegalArgumentException exception) {
             GunMod.LOGGER.warn(MARKER, "Failed to read info json: {}", packInfoFilePath.getFileName());
             GunMod.LOGGER.warn(exception.getMessage());
         }
         return null;
     }
 
-    private static GunPack fromZipPath(Path path)  {
+    static GunPack fromZipPath(Path path)  {
         try(ZipFile zipFile = new ZipFile(path.toFile())){
             ZipEntry extDescriptorEntry = zipFile.getEntry("gunpack.meta.json");
             if (extDescriptorEntry == null) {
@@ -191,8 +236,8 @@ public enum GunPackLoader implements RepositorySource {
                     return null;
                 }
 
-                return new GunPack(path, info.getName());
-            } catch (IOException | JsonSyntaxException | JsonIOException | InvalidVersionSpecificationException e) {
+                return createGunPack(path, info);
+            } catch (IOException | JsonSyntaxException | JsonIOException | InvalidVersionSpecificationException | IllegalArgumentException e) {
                 GunMod.LOGGER.error(MARKER,"Failed to load extension from ZIP {}. Error: {}", path.getFileName(), e);
                 return null;
             }
@@ -228,6 +273,8 @@ public enum GunPackLoader implements RepositorySource {
     private static boolean modVersionAllMatch(PackMeta info) throws InvalidVersionSpecificationException {
         HashMap<String, String> dependencies = info.getDependencies();
         for (String modId : dependencies.keySet()) {
+            // Minecraft compatibility is advisory; other mod dependencies remain mandatory.
+            if ("minecraft".equals(modId)) continue;
             if (!modVersionMatch(modId, dependencies.get(modId))) {
                 return false;
             }
@@ -244,6 +291,14 @@ public enum GunPackLoader implements RepositorySource {
     }
 
 
-    public record GunPack(Path path, String name) {
+    private static GunPack createGunPack(Path path, PackMeta info) throws IOException {
+        if (info.getName() == null || info.getName().isBlank()) throw new IOException("Missing gun pack namespace");
+        List<String> overlays = GunPackOverlayResolver.resolve(info, SharedConstants.getCurrentVersion().getName());
+        GunPackOverlayResolver.validate(path, overlays);
+        return new GunPack(path, info.getName(), overlays,
+                !info.supportsMinecraftVersion(SharedConstants.getCurrentVersion().getName()));
+    }
+
+    public record GunPack(Path path, String name, List<String> overlays, boolean needsConversion) {
     }
 }
